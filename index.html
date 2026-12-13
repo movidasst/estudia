@@ -444,7 +444,7 @@
                 <button class="hero-btn primary" data-nav="guides"><i class="fa-solid fa-book-open-reader"></i> Explorar guías</button>
                 <button class="hero-btn primary" data-nav="mine"><i class="fa-solid fa-key"></i> Ver mis puntos</button>
                 <button class="hero-btn secondary" data-nav="ranking"><i class="fa-solid fa-ranking-star"></i> Ver ranking</button>
-                <a class="hero-btn secondary" href="https://movidasst.github.io/ranking/" aria-label="Administración de Estudios, acceso restringido"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Administración</a>
+                <a class="hero-btn secondary" href="/admin/" aria-label="Administración de Estudios, acceso restringido"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Administración</a>
               </div>
             </div>
             <div class="hero-kpis" aria-label="Resumen de la plataforma">
@@ -529,15 +529,15 @@
         <div id="view-ranking" class="view">
           <div class="section-head">
             <div>
-              <h2 class="section-title">Ranking público</h2>
-              <p class="section-desc">Ranking competitivo público de integrantes. Moderadores y administradores no participan en la clasificación, aunque conservan sus XP y pueden consultarlos de forma privada.</p>
+              <h2 class="section-title">Ranking y puntos XP</h2>
+              <p class="section-desc">Consulta el ranking general de la comunidad, los XP acumulados de Estudia o los resultados de cada estudio. Los integrantes excluidos del ranking competitivo conservan su historial privado.</p>
             </div>
             <span class="badge soon"><i class="fa-solid fa-star"></i> XP profesional</span>
           </div>
 
           <div class="ranking-shell">
             <div class="ranking-controls">
-              <select id="rankingScope" class="select" aria-label="Seleccionar ranking"><option value="global">Ranking global</option></select>
+              <select id="rankingScope" class="select" aria-label="Seleccionar ranking"><option value="global">Ranking general · todas las fuentes</option><option value="all-studies">Estudia · todos los estudios</option></select>
               <div class="searchbox"><i class="fa-solid fa-magnifying-glass"></i><input id="rankingSearch" type="search" placeholder="Buscar profesional…" autocomplete="off"></div>
               <button id="downloadRanking" class="action-btn primary" type="button"><i class="fa-solid fa-download"></i> Descargar imagen</button>
             </div>
@@ -546,6 +546,7 @@
               <span>Este ranking muestra únicamente participantes competitivos. La coordinación, administradores y moderadores excluidos no aparecen en las posiciones públicas.</span>
             </div>
 
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px"><a class="action-btn" href="https://ranking.movidasst.com/"><i class="fa-solid fa-trophy" aria-hidden="true"></i> Portal de ranking general</a><a class="action-btn" href="/admin/"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Administración de XP</a></div>
             <div id="rankingCapture" class="ranking-capture">
               <div class="ranking-brand">
                 <small>La Movida SST Plus</small>
@@ -555,6 +556,7 @@
               <div id="rankingList" class="ranking-list"></div>
               <div id="rankingEmpty" class="empty hidden"><i class="fa-solid fa-trophy"></i><div>Aún no hay puntos para mostrar en este ranking.</div></div>
               <div id="levelsLegend" class="level-legend"></div>
+              <button id="rankMore" class="action-btn" type="button" style="margin:12px auto;display:block" hidden>Mostrar más profesionales</button>
             </div>
           </div>
         </div>
@@ -712,7 +714,8 @@
     <div class="container">
       <img class="movida-footer-logo" src="https://www.movidasst.com/logo-horizontal-movida-sst-plus.webp" width="672" height="224" alt="" loading="lazy"><br>
       <strong>La Movida SST Plus</strong> · De la Reacción a la Prevención<br>
-      Comunidad de estudio y actualización profesional en Seguridad y Salud en el Trabajo.
+      Comunidad de estudio y actualización profesional en Seguridad y Salud en el Trabajo.<br>
+      <a href="/admin/" style="display:inline-block;padding:10px;color:#007b85;font-weight:800"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Administración</a>
     </div>
   </footer>
 
@@ -943,7 +946,7 @@
         }
 
         window.scrollTo({top:0,behavior:smooth ? 'smooth' : 'auto'});
-        if (nextView === 'ranking' && state.ranking.length === 0) loadRanking();
+        if (nextView === 'ranking' && state.ranking.length === 0 && state.sessions.length > 0) loadRanking();
       }
 
       document.addEventListener('click', e => {
@@ -1072,7 +1075,7 @@
         $('historyType').innerHTML = `<option value="all">Todos los tipos</option>${types.map(t=>`<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}`;
 
         const opts = state.sessions.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.codigo || '')} · ${escapeHtml(s.tema)}</option>`).join('');
-        $('rankingScope').innerHTML = `<option value="global">Ranking global</option>${opts}`;
+        $('rankingScope').innerHTML = `<option value="global">Ranking general · todas las fuentes</option><option value="all-studies">Estudia · todos los estudios</option>${opts}`;
       }
 
       function renderLevels() {
@@ -1092,6 +1095,19 @@
         </div>`;
       }
 
+      let rankingVisible = 50;
+      let rankingRequest = 0;
+      async function fetchRankingPages(name) {
+        const all = [];
+        const size = 200;
+        for (let offset=0; offset<=10000; offset+=size) {
+          const chunk = await rpc(name,{p_limit:size,p_offset:offset});
+          if (!Array.isArray(chunk)) throw new Error('Respuesta de ranking inválida');
+          all.push(...chunk);
+          if (chunk.length < size) break;
+        }
+        return all;
+      }
       function renderRanking() {
         const q = $('rankingSearch').value.trim().toLowerCase();
         const rows = state.ranking.filter(r => `${r.nombre || ''} ${r.estado || ''}`.toLowerCase().includes(q));
@@ -1100,7 +1116,10 @@
         $('podium').classList.toggle('hidden', isSearching || state.ranking.length === 0);
         $('podium').innerHTML = `${podiumItem(top[1],2)}${podiumItem(top[0],1)}${podiumItem(top[2],3)}`;
 
-        const list = isSearching ? rows : state.ranking.slice(3);
+        const available = isSearching ? rows : state.ranking.slice(3);
+        const list = available.slice(0,rankingVisible);
+        $('rankMore').hidden = available.length <= rankingVisible;
+        $('rankMore').style.display = available.length <= rankingVisible ? 'none' : 'block';
         $('rankingList').innerHTML = list.map(r => `<div class="rank-row">
           <div class="rank-pos">#${escapeHtml(r.posicion)}</div>
           <img class="rank-avatar" src="${escapeHtml(imageUrl(r.foto_url))}" alt="" onerror="this.src='${escapeHtml(DEFAULT_AVATAR)}'">
@@ -1117,14 +1136,22 @@
       async function loadRanking() {
         const scope = $('rankingScope').value || 'global';
         state.rankingScope = scope;
+        const request = ++rankingRequest;
+        rankingVisible = 50;
         $('rankingList').innerHTML = `<div class="empty"><div class="spinner" style="width:30px;height:30px"></div>Cargando ranking…</div>`;
         try {
           let rows;
           if (scope === 'global') {
-            rows = await rpc('ranking_publico',{p_limit:200,p_offset:0});
-            $('rankingTitle').textContent = 'Ranking global';
+            rows = await fetchRankingPages('ranking_publico');
+            if (request !== rankingRequest) return;
+            $('rankingTitle').textContent = 'Ranking general';
+          } else if (scope === 'all-studies') {
+            rows = await fetchRankingPages('ranking_todos_estudios_publico');
+            if (request !== rankingRequest) return;
+            $('rankingTitle').textContent = 'Estudia · todos los estudios';
           } else {
             rows = await rpc('ranking_sesion_publico',{p_sesion_id:scope,p_limit:200});
+            if (request !== rankingRequest) return;
             const session = state.sessions.find(s => s.id === scope);
             $('rankingTitle').textContent = session ? `${session.codigo} · ${session.tema}` : 'Ranking por estudio';
           }
@@ -1134,6 +1161,7 @@
           renderRanking();
         } catch (err) {
           console.error(err);
+          if (request !== rankingRequest) return;
           state.ranking = [];
           renderRanking();
           toast('No fue posible cargar el ranking. Revisa la API pública de Estudios.');
@@ -1296,7 +1324,7 @@
           const [sessions, levels, ranking] = await Promise.all([
             rpc('estudia_sesiones_publicas'),
             rpc('estudia_niveles_publicos'),
-            rpc('ranking_publico',{p_limit:200,p_offset:0})
+            fetchRankingPages('ranking_publico')
           ]);
           state.sessions = Array.isArray(sessions) ? sessions : [];
           state.levels = Array.isArray(levels) ? levels : [];
@@ -1328,7 +1356,8 @@
       $('guideSearch').addEventListener('input',renderGuides);
       $('guideFilter').addEventListener('change',renderGuides);
       $('rankingScope').addEventListener('change',loadRanking);
-      $('rankingSearch').addEventListener('input',renderRanking);
+      $('rankingSearch').addEventListener('input',()=>{rankingVisible=50;renderRanking();});
+      $('rankMore').addEventListener('click',()=>{rankingVisible+=50;renderRanking();});
       $('downloadRanking').addEventListener('click',downloadRanking);
       $('credentialsForm').addEventListener('submit',submitProgress);
       $('clearProgress').addEventListener('click',clearProgress);
